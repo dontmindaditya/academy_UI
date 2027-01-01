@@ -1,20 +1,25 @@
+import { ArrowDown } from "lucide-react";
+
 import StatusBadge from "@/components/shared/status-badge";
-
+import { Button } from "@/components/ui/button";
 import {
-  formatPrice,
-  formatPercentage,
-} from "@/utils/format-currency";
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
+import { formatPrice, formatPercentage } from "@/utils/format-currency";
 import { formatLongDate } from "@/utils/format-date";
 
-import type {
-  AcademyBilling,
-  PlanUsage,
-} from "@/types/billing";
+import type { AcademyBilling, PlanUsage } from "@/types/billing";
 
 interface CurrentPlanProps {
   billing: AcademyBilling;
   usage?: PlanUsage;
+  hasPlans?: boolean;
 }
 
 interface UsageItemProps {
@@ -24,46 +29,33 @@ interface UsageItemProps {
   unit?: string;
 }
 
-function UsageItem({
-  label,
-  used,
-  limit,
-  unit = "",
-}: UsageItemProps) {
+function UsageItem({ label, used, limit, unit = "" }: UsageItemProps) {
   const percentage =
-    limit > 0
-      ? Math.min(
-        100,
-        Math.max(0, (used / limit) * 100)
-      )
-      : 0;
+    limit > 0 ? Math.min(100, Math.max(0, (used / limit) * 100)) : 0;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm font-medium text-foreground/90">
-          {label}
-        </p>
-
-        <p className="text-sm tabular-nums text-muted-foreground">
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-4 text-xs">
+        <span className="font-medium text-foreground">{label}</span>
+        <span className="font-mono text-muted-foreground tabular-nums">
           {used.toLocaleString("en-US")}
           {unit} / {limit.toLocaleString("en-US")}
           {unit}
-        </p>
+        </span>
       </div>
-
-      <progress
+      <div
+        role="progressbar"
         aria-label={label}
-        value={percentage}
-        max={100}
-        className="block h-1.5 w-full overflow-hidden
-        rounded-full border-0 bg-muted
-        accent-[#09090B]
-        [&::-webkit-progress-bar]:bg-muted
-        [&::-webkit-progress-value]:rounded-full
-        [&::-webkit-progress-value]:bg-primary
-        [&::-moz-progress-bar]:bg-primary"
-      />
+        aria-valuenow={Math.round(percentage)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{ width: `${percentage}%` }}
+        />
+      </div>
     </div>
   );
 }
@@ -71,141 +63,105 @@ function UsageItem({
 export default function CurrentPlan({
   billing,
   usage,
+  hasPlans = false,
 }: CurrentPlanProps) {
   const { plan } = billing;
 
   if (!plan) {
     return (
-      <section
-        className="rounded-xl border border-border
-        bg-card p-6"
-      >
-        <h2 className="text-xl font-semibold text-foreground">
-          Current plan
-        </h2>
+      <Card className="flex h-full min-w-0 flex-col rounded-xl border border-border bg-card shadow-none">
+        <CardHeader className="p-6 pb-4">
+          <CardTitle className="text-[17px] font-semibold tracking-tight text-foreground">
+            Current plan
+          </CardTitle>
+          <CardDescription className="break-normal text-[13px] text-muted-foreground">
+            Your academy subscription details and usage limits.
+          </CardDescription>
+        </CardHeader>
 
-        <p className="mt-3 text-sm text-muted-foreground">
-          No subscription plan is currently assigned
-          to this academy.
-        </p>
-      </section>
+        <CardContent className="flex-1 px-6 pb-6">
+          <p className="text-sm font-medium text-foreground">
+            No active subscription
+          </p>
+          <p className="mt-1.5 break-normal text-sm leading-6 text-muted-foreground">
+            Choose a plan to get started with your academy subscription.
+          </p>
+        </CardContent>
+
+        <CardFooter className="mt-auto flex justify-end border-t border-border px-6 py-4">
+          <Button
+            asChild
+            variant="outline"
+            disabled={!hasPlans}
+            className="h-9 shrink-0 px-4"
+          >
+            <a href="#available-plans">
+              <span>View plans</span>
+              <ArrowDown className="size-4 shrink-0" aria-hidden="true" />
+            </a>
+          </Button>
+        </CardFooter>
+      </Card>
     );
   }
 
   return (
-    <section
-      className="rounded-xl border border-border
-      bg-card p-6 md:p-8"
-    >
-      <div
-        className="flex flex-col justify-between
-        gap-6 sm:flex-row sm:items-start"
-      >
-        <div>
-          <p className="text-sm font-medium text-muted-foreground">
-            Current plan
-          </p>
-
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h2
-              className="text-3xl font-semibold
-              tracking-tight text-foreground"
-            >
+    <Card className="flex h-full min-w-0 flex-col rounded-xl border border-border bg-card shadow-none">
+      <CardHeader className="p-6 pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle className="text-[17px] font-semibold tracking-tight text-foreground">
               {plan.name}
-            </h2>
-
-            {billing.subscriptionStatus && (
-              <StatusBadge
-                status={billing.subscriptionStatus}
-              />
-            )}
+            </CardTitle>
+            <CardDescription className="mt-1 break-normal text-[13px] text-muted-foreground">
+              {billing.currentPeriodEnd
+                ? `${billing.cancelAtPeriodEnd ? "Subscription ends" : "Renews"} ${formatLongDate(billing.currentPeriodEnd)}`
+                : "Active academy subscription plan."}
+            </CardDescription>
           </div>
-
-          {billing.currentPeriodEnd && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              {billing.cancelAtPeriodEnd
-                ? "Subscription ends"
-                : "Current billing period ends"}{" "}
-              {formatLongDate(
-                billing.currentPeriodEnd
-              )}
-            </p>
+          {billing.subscriptionStatus && (
+            <StatusBadge status={billing.subscriptionStatus} />
           )}
         </div>
+      </CardHeader>
 
-        <div className="sm:text-right">
-          <p
-            className="text-3xl font-semibold
-            tracking-tight text-foreground"
-          >
-            {formatPrice(Number(plan.price), {
-              currency: plan.currency,
-            })}
+      <CardContent className="flex-1 space-y-5 px-6 pb-6">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+            {formatPrice(plan.priceCents, plan.currency)}
           </p>
-
-          <p className="mt-2 text-sm text-muted-foreground">
-            Platform fee {formatPercentage(plan.fee, 2)}
-          </p>
+          <span className="text-xs text-muted-foreground">
+            / month · {formatPercentage(plan.fee)} platform fee
+          </span>
         </div>
-      </div>
 
-      {usage && (
-        <div className="mt-8 border-t border-border pt-7">
-          <h3 className="mb-6 font-semibold text-foreground">
-            Plan usage
-          </h3>
-
-          <div className="grid gap-7 md:grid-cols-2">
+        {usage && (
+          <div className="space-y-3 border-t border-border pt-4">
             <UsageItem
               label="Students"
               used={usage.students}
               limit={plan.maxStudents}
             />
-
             <UsageItem
-              label="Staff members"
+              label="Staff"
               used={usage.staff}
               limit={plan.maxStaff}
             />
-
-            <UsageItem
-              label="Videos"
-              used={usage.videos}
-              limit={plan.maxVideos}
-            />
-
             <UsageItem
               label="Video storage"
               used={usage.videoGb}
               limit={plan.maxVideoGb}
               unit=" GB"
             />
-
-            <UsageItem
-              label="File storage"
-              used={usage.storageMb}
-              limit={plan.maxStorageMb}
-              unit=" MB"
-            />
           </div>
-        </div>
-      )}
+        )}
+      </CardContent>
 
-      <div
-        className="mt-8 flex flex-wrap items-center
-        justify-between gap-3 border-t
-        border-border pt-5"
-      >
-        <span className="text-sm text-muted-foreground">
-          Custom domains
-        </span>
-
-        <span className="text-sm font-medium text-foreground">
-          {plan.customDomain
-            ? "Included"
-            : "Unavailable"}
-        </span>
-      </div>
-    </section>
+      <CardFooter className="mt-auto flex justify-end border-t border-border px-6 py-4">
+        <Button asChild variant="outline" className="h-9 shrink-0 px-4">
+          <a href="#available-plans">Change plan</a>
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
