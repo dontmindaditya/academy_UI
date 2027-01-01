@@ -72,7 +72,7 @@ export default function CurrencySelector({
             onChange={(event) => setSelected(event.target.value)}
             disabled={!canManage}
             required
-            className="h-11 w-full max-w-md rounded-md border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-border focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:bg-muted/50"
+            className="h-11 w-full max-w-md rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted/50"
           >
             {!currencies.some((item) => item.code === currency) && (
               <option value={currency} disabled>

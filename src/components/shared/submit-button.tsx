@@ -32,11 +32,10 @@ export default function SubmitButton({
       disabled={pending || disabled}
       aria-busy={pending}
       className={cn(
-        "h-11 rounded-md px-6 font-medium",
-        "text-white shadow-none",
+        "h-11 rounded-md px-6 font-medium shadow-none",
         destructive
-          ? "bg-red-600 hover:bg-red-700"
-          : "bg-primary hover:bg-primary",
+          ? "bg-red-600 text-white hover:bg-red-700"
+          : "bg-primary text-primary-foreground hover:bg-primary/90",
         className
       )}
     >
