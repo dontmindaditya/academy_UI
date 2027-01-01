@@ -1,0 +1,140 @@
+/*
+ * Restrained interaction feedback.
+ * Page content appears immediately.
+ */
+
+@layer components {
+    .interactive-button {
+        transition-property:
+            background-color,
+            border-color,
+            color;
+
+        transition-duration: 140ms;
+        transition-timing-function: ease;
+    }
+
+    .interactive-link {
+        transition: color 120ms ease;
+    }
+
+    .interactive-field {
+        transition-property:
+            border-color,
+            box-shadow;
+
+        transition-duration: 140ms;
+        transition-timing-function: ease;
+    }
+
+    .interactive-card {
+        transition-property:
+            border-color,
+            background-color;
+
+        transition-duration: 150ms;
+        transition-timing-function: ease;
+    }
+
+    .interactive-card:hover {
+        border-color: #cbd5e1;
+    }
+
+    .interactive-row {
+        transition: background-color 120ms ease;
+    }
+
+    .interactive-row:hover {
+        background-color: #f8fafc;
+    }
+
+    .navigation-link {
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
+    }
+
+    .navigation-link:hover {
+        color: var(--academy-primary);
+    }
+
+    .navigation-link[aria-current="page"] {
+        background-color: var(--brand-mint-muted);
+        color: var(--brand-hover);
+    }
+
+    .progress-value {
+        transition: width 180ms ease;
+    }
+
+    .media-control {
+        transition:
+            background-color 120ms ease,
+            color 120ms ease;
+    }
+
+    .media-control:hover {
+        background-color:
+            rgba(255, 255, 255, 0.12);
+    }
+
+    .subtle-fade {
+        animation: subtle-fade-in 140ms ease-out;
+    }
+}
+
+@keyframes subtle-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes academy-spinner {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes accordion-down {
+    from {
+        height: 0;
+    }
+
+    to {
+        height: var(--radix-accordion-content-height);
+    }
+}
+
+@keyframes accordion-up {
+    from {
+        height: var(--radix-accordion-content-height);
+    }
+
+    to {
+        height: 0;
+    }
+}
+
+@theme {
+    --animate-accordion-down:
+        accordion-down 160ms ease-out;
+
+    --animate-accordion-up:
+        accordion-up 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

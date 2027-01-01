@@ -1,0 +1,285 @@
+:root {
+    --font-geist:
+        "Geist",
+        Arial,
+        Helvetica,
+        sans-serif;
+
+    --font-figtree:
+        "Figtree",
+        Arial,
+        Helvetica,
+        sans-serif;
+
+    --font-grotesk:
+        "Space Grotesk",
+        Arial,
+        sans-serif;
+
+    --font-nunito:
+        "Nunito",
+        Arial,
+        sans-serif;
+
+    --font-serif-academy:
+        Georgia,
+        "Times New Roman",
+        serif;
+
+    --font-heading: var(--font-geist);
+
+    --font-body: var(--font-figtree);
+
+    --font-code:
+        "Geist Mono",
+        Consolas,
+        monospace;
+
+    --font-size-display: clamp(2.75rem,
+            5.5vw,
+            5rem);
+
+    --font-size-h1: clamp(2rem,
+            4vw,
+            3.5rem);
+
+    --font-size-h2: clamp(1.75rem,
+            3vw,
+            2.75rem);
+
+    --font-size-h3: clamp(1.25rem,
+            2vw,
+            1.75rem);
+
+    --font-size-body: 1rem;
+
+    --font-size-small: 0.875rem;
+
+    --font-size-caption: 0.75rem;
+}
+
+[data-font="geist"] {
+    --font-heading: var(--font-geist);
+    --font-body: var(--font-geist);
+}
+
+[data-font="figtree"] {
+    --font-heading: var(--font-figtree);
+    --font-body: var(--font-figtree);
+}
+
+[data-font="grotesk"] {
+    --font-heading: var(--font-grotesk);
+    --font-body: var(--font-grotesk);
+}
+
+[data-font="nunito"] {
+    --font-heading: var(--font-nunito);
+    --font-body: var(--font-nunito);
+}
+
+[data-font="serif"] {
+    --font-heading: var(--font-serif-academy);
+    --font-body: var(--font-serif-academy);
+}
+
+@theme inline {
+    --font-sans: var(--font-body);
+    --font-display: var(--font-heading);
+    --font-mono: var(--font-code);
+}
+
+@layer base {
+    body {
+        font-family: var(--font-body);
+        font-size: var(--font-size-body);
+
+        font-weight: 400;
+        line-height: 1.6;
+
+        color: var(--foreground);
+
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        font-family: var(--font-heading);
+        font-weight: 600;
+
+        line-height: 1.2;
+        letter-spacing: -0.025em;
+
+        overflow-wrap: break-word;
+    }
+
+    h1 {
+        font-size: 2rem;
+        letter-spacing: -0.035em;
+    }
+
+    h2 {
+        font-size: 1.5rem;
+        letter-spacing: -0.025em;
+    }
+
+    h3 {
+        font-size: 1.25rem;
+        letter-spacing: -0.02em;
+    }
+
+    h4 {
+        font-size: 1.125rem;
+    }
+
+    h5 {
+        font-size: 1rem;
+    }
+
+    h6 {
+        font-size: 0.875rem;
+    }
+
+    p {
+        overflow-wrap: break-word;
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+        font-family: inherit;
+    }
+
+    code,
+    pre,
+    kbd,
+    samp {
+        font-family: var(--font-code);
+    }
+
+    strong {
+        font-weight: 600;
+    }
+
+    small {
+        font-size: var(--font-size-small);
+    }
+
+    ::selection {
+        background-color: var(--primary);
+        color: var(--primary-foreground);
+    }
+}
+
+@layer components {
+    .display-heading {
+        font-family: var(--font-heading);
+        font-size: var(--font-size-display);
+
+        font-weight: 700;
+        line-height: 1.04;
+        letter-spacing: -0.055em;
+
+        color: var(--foreground);
+
+        text-wrap: balance;
+    }
+
+    .page-title {
+        font-family: var(--font-heading);
+
+        font-size: clamp(1.5rem,
+                2.5vw,
+                2rem);
+
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.035em;
+
+        color: var(--foreground);
+    }
+
+    .section-title {
+        font-family: var(--font-heading);
+        font-size: var(--font-size-h2);
+
+        font-weight: 600;
+        line-height: 1.15;
+        letter-spacing: -0.04em;
+
+        color: var(--foreground);
+    }
+
+    .card-title {
+        font-family: var(--font-heading);
+
+        font-size: 1.125rem;
+        font-weight: 600;
+
+        line-height: 1.4;
+        letter-spacing: -0.02em;
+
+        color: var(--foreground);
+    }
+
+    .body-large {
+        font-size: clamp(1rem,
+                1.5vw,
+                1.25rem);
+
+        line-height: 1.65;
+        color: var(--text-secondary);
+    }
+
+    .body-text {
+        font-size: 1rem;
+        line-height: 1.7;
+        color: var(--text-secondary);
+    }
+
+    .body-small {
+        font-size: 0.875rem;
+        line-height: 1.6;
+        color: var(--text-secondary);
+    }
+
+    .caption {
+        font-size: 0.75rem;
+        line-height: 1.5;
+        color: var(--text-muted);
+    }
+
+    .eyebrow {
+        font-family: var(--font-heading);
+
+        font-size: 0.75rem;
+        font-weight: 600;
+
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+
+        color: var(--academy-primary);
+    }
+
+    .lesson-text {
+        max-width: 75ch;
+
+        font-size: 1rem;
+        line-height: 1.9;
+
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+
+        color: var(--text-secondary);
+    }
+
+    .numeric-text {
+        font-variant-numeric: tabular-nums;
+    }
+}

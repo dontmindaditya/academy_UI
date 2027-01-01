@@ -1,0 +1,2382 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Ed-tech SaaS HTTP API",
+    "version": "0.1.0",
+    "description": "Every HTTP endpoint the app has today. **This is not the whole backend.** Courses, lessons, people, quizzes,\nannouncements and settings have no JSON endpoints: pages read them on the server and forms call Next.js server\nactions. Those are listed in `docs/ui-handoff.md`. Read it together with this file.\n\n## Two hosts\n| Host | Who | Example in development |\n|---|---|---|\n| Staff | owner, admin, instructor, support | `http://localhost:3400` |\n| Academy | students and visitors | `http://demo.localhost:3400` |\n\nAn endpoint of one host does not work on the other. Login works on both, but a session belongs to the host it was\nmade on. An unknown host gets `404`.\n\n## Signing in\n1. `POST /api/auth/sign-in/email`. The session arrives as an HttpOnly cookie, so scripts cannot read it.\n2. If the answer has `twoFactorRedirect: true`, there is no session yet. Ask for a code and send it to\n   `/api/auth/two-factor/verify-totp` (or `verify-backup-code`) within 10 minutes.\n3. Staff must turn on two-step login before anything under `/a/{slug}` opens.\n\nThe `token` in some answers is not a bearer token. Ignore it; only the cookie counts.\n\n## Same origin only\nThere are no CORS headers. Login `POST`s with a missing or foreign `Origin` can be refused with `403`, and uploads\nalways are. A UI on another domain cannot call this API from the browser; it must be served from the same host.\n\n## Refusals that are not JSON\nEndpoints marked *redirects when refused* answer `307` to a page, not `401`:\n`/login` (not signed in), `/security?required=1` (staff without two-step login), `/no-access` (blocked student or\nacademy not active) or `/a/{slug}` (staff of an academy that is not active). `fetch` follows redirects by itself, so check\n`response.redirected` or the content type. Staff without the needed permission get a `404` HTML page.\n"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3400",
+      "description": "Staff host, development"
+    },
+    {
+      "url": "http://{academy}.localhost:3400",
+      "description": "Academy host, development",
+      "variables": {
+        "academy": {
+          "default": "demo",
+          "description": "The academy's address (slug)"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Login",
+      "description": "Works on both hosts. In React, use `authClient` from `src/lib/auth-client.ts` instead of calling these by hand."
+    },
+    {
+      "name": "Two-step login",
+      "description": "Works on both hosts."
+    },
+    {
+      "name": "Student media",
+      "description": "Academy host."
+    },
+    {
+      "name": "Student account",
+      "description": "Academy host."
+    },
+    {
+      "name": "Staff uploads",
+      "description": "Staff host. Needs the `content` permission (owner, admin, instructor)."
+    },
+    {
+      "name": "Staff media",
+      "description": "Staff host."
+    },
+    {
+      "name": "Server only",
+      "description": "Called by infrastructure and Stripe. A UI never uses these."
+    }
+  ],
+  "security": [
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/api/auth/sign-up/email": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "signUp",
+        "summary": "Create an account",
+        "description": "Sends a confirmation email and does not sign in. The answer looks the same when the address already has an\naccount (that person is told by email), so always show \"check your email\".\nOn an academy host with sign-ups closed, and on the staff host of a one-academy installation, only invited addresses are accepted.\nLimit: 10 per hour.\n",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "Sam Lee"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "$ref": "#/components/schemas/NewPassword"
+                  },
+                  "callbackURL": {
+                    "type": "string",
+                    "description": "Path to open after the email is confirmed.",
+                    "example": "/learn"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmation email sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token",
+                    "user"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Always null here."
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, `VALIDATION_ERROR` or similar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/sign-in/email": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "signIn",
+        "summary": "Sign in",
+        "description": "Limit: 15 per 5 minutes. On an academy host, signing in also makes the person a student there.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  },
+                  "callbackURL": {
+                    "type": "string",
+                    "description": "Returned as `url`; the page does the navigation.",
+                    "example": "/learn"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, or a second step is needed",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Session cookie for 7 days, or a two-step cookie for 10 minutes"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SignedIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SecondStepNeeded"
+                    }
+                  ]
+                },
+                "examples": {
+                  "signedIn": {
+                    "summary": "Signed in",
+                    "value": {
+                      "redirect": true,
+                      "url": "/learn",
+                      "token": "ignore-this",
+                      "user": {
+                        "id": "X8ZVglmutZrOfgUvTl6cLcNAVI3MaLOI",
+                        "name": "Sam Lee",
+                        "email": "sam@example.com",
+                        "emailVerified": true,
+                        "twoFactorEnabled": false,
+                        "createdAt": "2026-12-29T10:06:07.651Z",
+                        "updatedAt": "2026-12-29T10:06:07.868Z"
+                      }
+                    }
+                  },
+                  "secondStep": {
+                    "summary": "Code needed",
+                    "value": {
+                      "twoFactorRedirect": true,
+                      "twoFactorMethods": [
+                        "totp"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_EMAIL_OR_PASSWORD`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`EMAIL_NOT_VERIFIED` (a new confirmation email was sent), an academy that is not active, or a refused origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/sign-out": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "signOut",
+        "summary": "Sign out",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed out, cookies cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/get-session": {
+      "get": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "getSession",
+        "summary": "Who is signed in",
+        "description": "Answers `200` with `null` when nobody is.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The session, or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "nullable": true,
+                  "required": [
+                    "session",
+                    "user"
+                  ],
+                  "properties": {
+                    "session": {
+                      "$ref": "#/components/schemas/Session"
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session was made on another host. Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          }
+        }
+      }
+    },
+    "/api/auth/verify-email": {
+      "get": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "verifyEmail",
+        "summary": "Confirm an email address",
+        "description": "The link in the confirmation email. It is opened in the browser, never called by the UI. Confirming signs the person in.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "callbackURL",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Where to go afterwards."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed, when there is no `callbackURL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "type": "object",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "To `callbackURL`, with `?error=INVALID_TOKEN` (or similar) added when the link is not valid"
+          },
+          "401": {
+            "description": "Link not valid, when there is no `callbackURL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/request-password-reset": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "requestPasswordReset",
+        "summary": "Send a reset link",
+        "description": "The answer never says whether the address has an account. The link opens `/reset-password?token=…` and works for 30 minutes. Limit: 10 per hour.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/reset-password": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "resetPassword",
+        "summary": "Set a new password with a reset link",
+        "description": "Signs out every device. The person signs in again afterwards.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "newPassword"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "`token` from the address of the reset page"
+                  },
+                  "newPassword": {
+                    "$ref": "#/components/schemas/NewPassword"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AuthStatus"
+          },
+          "400": {
+            "description": "`INVALID_TOKEN` or a password that is too short or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/change-password": {
+      "post": {
+        "tags": [
+          "Login"
+        ],
+        "operationId": "changePassword",
+        "summary": "Change the password",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "format": "password"
+                  },
+                  "newPassword": {
+                    "$ref": "#/components/schemas/NewPassword"
+                  },
+                  "revokeOtherSessions": {
+                    "type": "boolean",
+                    "description": "Sign out other devices. The current UI always sends true."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenAndUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_PASSWORD` or a new password that is too short or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/two-factor/enable": {
+      "post": {
+        "tags": [
+          "Two-step login"
+        ],
+        "operationId": "enableTwoFactor",
+        "summary": "Start setting up two-step login",
+        "description": "Show `totpURI` as a QR code, then confirm with a code at `verify-totp`. It is off until that succeeds.\nThe backup codes are shown only once.\n",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Password"
+        },
+        "responses": {
+          "200": {
+            "description": "Setup started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "totpURI",
+                    "backupCodes"
+                  ],
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "totp"
+                      ]
+                    },
+                    "totpURI": {
+                      "type": "string",
+                      "example": "otpauth://totp/Ed%20Tech:sam%40example.com?secret=ABC&issuer=Ed%20Tech&digits=6&period=30"
+                    },
+                    "backupCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "example": [
+                        "SRvkT-zx7Xi",
+                        "nV6rK-xHXCG"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/WrongPassword"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/two-factor/verify-totp": {
+      "post": {
+        "tags": [
+          "Two-step login"
+        ],
+        "operationId": "verifyTotp",
+        "summary": "Send a 6-digit code",
+        "description": "Finishes setup when signed in, or finishes signing in after `twoFactorRedirect`. Limit: 15 per 5 minutes.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "secondStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "123456",
+                    "description": "Remove spaces first."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted, session cookie set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenAndUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_CODE`, or `INVALID_TWO_FACTOR_COOKIE` when the 10 minutes are over: go back to sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/two-factor/verify-backup-code": {
+      "post": {
+        "tags": [
+          "Two-step login"
+        ],
+        "operationId": "verifyBackupCode",
+        "summary": "Sign in with a backup code",
+        "description": "Each code works once.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "secondStep": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "SRvkT-zx7Xi"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted, session cookie set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenAndUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_BACKUP_CODE` or `INVALID_TWO_FACTOR_COOKIE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/api/auth/two-factor/disable": {
+      "post": {
+        "tags": [
+          "Two-step login"
+        ],
+        "operationId": "disableTwoFactor",
+        "summary": "Turn two-step login off",
+        "description": "Staff lose access to `/a/{slug}` until they turn it on again.",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Password"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AuthStatus"
+          },
+          "400": {
+            "$ref": "#/components/responses/WrongPassword"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/AuthForbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthLimit"
+          }
+        }
+      }
+    },
+    "/brand/{id}": {
+      "get": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "getBrandImage",
+        "summary": "Logo, icon or home page picture",
+        "description": "Public. The id changes with every new picture, so it can be cached for ever.",
+        "security": [],
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ImageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "404": {
+            "description": "No such picture here. Empty body."
+          }
+        }
+      }
+    },
+    "/cover/{id}": {
+      "get": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "getCover",
+        "summary": "Course picture",
+        "description": "Public.",
+        "security": [],
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ImageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "404": {
+            "description": "No such picture here. Empty body."
+          }
+        }
+      }
+    },
+    "/video/{lesson}/{piece}": {
+      "get": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "getVideoPiece",
+        "summary": "Playlist, key or one piece of a video",
+        "description": "*Redirects when refused.* For the HLS player, not for direct use. First call the server action `play(lessonId, takeOver)`,\ngive its `stream` to hls.js, and call `beat(lessonId, visible)` every 30 seconds. Without a running player on this\ndevice everything here is `404`, and it stops within 90 seconds of the last `beat`.\nPieces are encrypted with AES-128. Videos can never be downloaded: do not add a download button or the browser's own `controls`.\nLimit: 400 pieces in 10 minutes.\n",
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Lesson"
+          },
+          {
+            "name": "piece",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(index\\.m3u8|key|\\d{5})$"
+            },
+            "example": "index.m3u8"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The playlist, the 16-byte key, or an encrypted piece",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMuch"
+          }
+        }
+      }
+    },
+    "/files/{file}/{page}": {
+      "get": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "getFilePage",
+        "summary": "One page of a document, as a picture",
+        "description": "*Redirects when refused.* The reader's email is part of the picture. Use a plain `<img>`, never `next/image` or a shared\ncache. The number of pages and their sizes come with the lesson page. Limit: 300 pages in 10 minutes, so load pages lazily.\n",
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/File"
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,2}$"
+            },
+            "example": "1"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMuch"
+          }
+        }
+      }
+    },
+    "/files/{file}/download": {
+      "get": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "downloadFile",
+        "summary": "Download a file",
+        "description": "*Redirects when refused.* Get the address from the server action `download(fileId)`, which answers `{ path }` or `{ error }`.\nIt works once, for this person, for 5 minutes, and only when the academy allows downloads of this file.\nA person can take a file 5 times in 30 days. Open it as a link; do not check it first.\n",
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/File"
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 20,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Attachment"
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "description": "The link was used or has ended",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "tags": [
+          "Student media"
+        ],
+        "operationId": "headDownload",
+        "summary": "Always refused",
+        "description": "So that checking a link does not use it up.",
+        "security": [],
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/File"
+          }
+        ],
+        "responses": {
+          "405": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
+    "/certificate/{code}/pdf": {
+      "get": {
+        "tags": [
+          "Student account"
+        ],
+        "operationId": "getCertificatePdf",
+        "summary": "Certificate as PDF",
+        "description": "Public to anyone with the code. The code is written without the hyphens shown on the page.",
+        "security": [],
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z2-9]{12}$"
+            },
+            "example": "ABCD2345EFGH"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The certificate",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/account/export": {
+      "get": {
+        "tags": [
+          "Student account"
+        ],
+        "operationId": "exportMyData",
+        "summary": "Everything the academy keeps about me",
+        "description": "*Redirects when refused.* Sent as the attachment `my-data.json`.",
+        "servers": [
+          {
+            "url": "http://{academy}.localhost:3400",
+            "description": "Academy host",
+            "variables": {
+              "academy": {
+                "default": "demo"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyData"
+                }
+              }
+            }
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          }
+        }
+      }
+    },
+    "/a/{slug}/files": {
+      "post": {
+        "tags": [
+          "Staff uploads"
+        ],
+        "operationId": "uploadFile",
+        "summary": "Add a file to a lesson",
+        "description": "*Redirects when refused.* Send the file itself as the body, not a form. Up to 25 MB and 10 files per lesson.\nAfterwards the file is `checking`, then `ready` or `blocked`: refresh the lesson page every few seconds until it changes.\n",
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "name": "lesson",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "example": "Trading plan.pdf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "400": {
+            "$ref": "#/components/responses/UploadError"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoPermission"
+          },
+          "409": {
+            "description": "Lesson gone, too many files, storage full, or an empty file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large or too slow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Two uploads are already running for this academy, or the server is busy. Try again shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "File uploads are not set up on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/a/{slug}/videos/{lesson}": {
+      "post": {
+        "tags": [
+          "Staff uploads"
+        ],
+        "operationId": "uploadVideoPart",
+        "summary": "Send the next part of a video",
+        "description": "*Redirects when refused.*\n1. Call the server action `startUpload(slug, lessonId, fileName, size)`. If `upload` is `\"parts\"`, use this endpoint.\n   Otherwise it is `{ url, fields }`: post a form with those fields, then the file, straight to that address.\n2. Send parts of at most 8 MB (8,388,608 bytes), starting at `offset=0`.\n3. Go on from the `have` in the answer, also when it is not what you expected. Finished when `have` equals the file size.\n4. On `429` wait a moment and repeat. On `409` stop.\n5. Call the server action `checkVideo` every 10 seconds until it says `ready` or `failed`.\n\nUp to 2 GB. A working example is `sendParts` in `lessons/[lessonId]/video.tsx`.\n",
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/Lesson"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}$"
+            },
+            "example": "0"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "maxLength": 8388608
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How much of the video has arrived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "have",
+                    "done"
+                  ],
+                  "properties": {
+                    "have": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "Bytes received. The next offset."
+                    },
+                    "done": {
+                      "type": "boolean",
+                      "description": "True for the answer that completed the upload. It can be false when a last part is repeated, so compare `have` with the size."
+                    }
+                  }
+                },
+                "example": {
+                  "have": 8388608,
+                  "done": false
+                }
+              }
+            }
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "400": {
+            "$ref": "#/components/responses/UploadError"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NoPermission"
+          },
+          "409": {
+            "description": "Cannot continue. Remove the video and start again. Also the answer for a part that is too large but did not say so.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The part is over 8 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Other uploads are running. Wait and repeat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The server's disk is full",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/a/{slug}/files/{file}": {
+      "get": {
+        "tags": [
+          "Staff media"
+        ],
+        "operationId": "getOriginalFile",
+        "summary": "Original of a file",
+        "description": "*Redirects when refused.* Needs the `content` permission. Only files that are `ready`.",
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/File"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Attachment"
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "description": "No such file, or no permission"
+          }
+        }
+      }
+    },
+    "/a/{slug}/covers/{id}": {
+      "get": {
+        "tags": [
+          "Staff media"
+        ],
+        "operationId": "getStaffCover",
+        "summary": "Course picture, for staff",
+        "description": "*Redirects when refused.* Needs the `content` permission.",
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/ImageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "description": "No such picture, or no permission"
+          }
+        }
+      }
+    },
+    "/a/{slug}/assets/{id}": {
+      "get": {
+        "tags": [
+          "Staff media"
+        ],
+        "operationId": "getStaffBrandImage",
+        "summary": "Logo, icon or home page picture, for staff",
+        "description": "*Redirects when refused.* Any staff member.",
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/ImageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Image"
+          },
+          "307": {
+            "$ref": "#/components/responses/Redirect"
+          },
+          "404": {
+            "description": "No such picture, or no permission"
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "Server only"
+        ],
+        "operationId": "health",
+        "summary": "Is the app running",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "`ok`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/domain-check": {
+      "get": {
+        "tags": [
+          "Server only"
+        ],
+        "operationId": "domainCheck",
+        "summary": "Do we serve this hostname",
+        "description": "Asked by the reverse proxy before it requests a TLS certificate.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Yes"
+          },
+          "404": {
+            "description": "No"
+          }
+        }
+      }
+    },
+    "/api/stripe/{source}": {
+      "post": {
+        "tags": [
+          "Server only"
+        ],
+        "operationId": "stripeWebhook",
+        "summary": "Messages from Stripe",
+        "description": "Payments are switched off until their keys are set. Until then this is `404`.",
+        "security": [],
+        "servers": [
+          {
+            "url": "http://localhost:3400",
+            "description": "Staff host"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "platform",
+                "connect"
+              ]
+            }
+          },
+          {
+            "name": "stripe-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Handled"
+          },
+          "400": {
+            "description": "Bad signature"
+          },
+          "404": {
+            "description": "Payments off, another host or an unknown source"
+          },
+          "413": {
+            "description": "Over 1 MB"
+          },
+          "500": {
+            "description": "Stripe should try again"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "edtech.session_token",
+        "description": "Set by signing in. Named `__Secure-edtech.session_token` on HTTPS. HttpOnly, SameSite=Lax, 7 days."
+      },
+      "secondStep": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "edtech.two_factor",
+        "description": "Set when sign-in needs a code. Named `__Secure-edtech.two_factor` on HTTPS. 10 minutes."
+      }
+    },
+    "parameters": {
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The academy's address. Always `academy` on a one-academy installation.",
+        "example": "demo"
+      },
+      "Lesson": {
+        "name": "lesson",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Lesson id"
+      },
+      "File": {
+        "name": "file",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "File id"
+      },
+      "ImageId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Picture id"
+      }
+    },
+    "requestBodies": {
+      "Password": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "password"
+              ],
+              "properties": {
+                "password": {
+                  "type": "string",
+                  "format": "password",
+                  "description": "Current password"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "AuthStatus": {
+        "description": "Done",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AuthRequired": {
+        "description": "`UNAUTHORIZED`: not signed in",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "AuthForbidden": {
+        "description": "Academy not active, sign-up not open, or the origin was refused",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "AuthLimit": {
+        "description": "Too many tries. Ask the person to wait a few minutes. All login endpoints together also have a general limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "WrongPassword": {
+        "description": "`INVALID_PASSWORD`",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthError"
+            }
+          }
+        }
+      },
+      "Redirect": {
+        "description": "Refused. See \"Refusals that are not JSON\".",
+        "headers": {
+          "Location": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "/login"
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found, or no access to it",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "NoPermission": {
+        "description": "Not staff here or no permission. An HTML page.",
+        "content": {
+          "text/html": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TooMuch": {
+        "description": "Too much opened in 10 minutes",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "example": 600
+          }
+        },
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UploadError": {
+        "description": "Refused, with a message for the person",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UploadError"
+            }
+          }
+        }
+      },
+      "Image": {
+        "description": "The picture. Icons are PNG, all others WebP.",
+        "content": {
+          "image/webp": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "image/png": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
+        }
+      },
+      "Attachment": {
+        "description": "The original file",
+        "headers": {
+          "Content-Disposition": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/octet-stream": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "NewPassword": {
+        "type": "string",
+        "format": "password",
+        "minLength": 12,
+        "maxLength": 128
+      },
+      "AuthError": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Can be shown to the person."
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable code. Missing when our own checks refuse, and on `429`."
+          }
+        },
+        "example": {
+          "message": "Invalid email or password",
+          "code": "INVALID_EMAIL_OR_PASSWORD"
+        }
+      },
+      "UploadError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Can be shown to the person."
+          }
+        },
+        "example": {
+          "error": "Use a file under 25 MB."
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "emailVerified",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Not a UUID."
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "twoFactorEnabled": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "description": "Has no role. Roles are read on the server.",
+        "required": [
+          "id",
+          "userId",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "Do not store or use."
+          },
+          "audience": {
+            "type": "string",
+            "description": "`platform` for the staff host, otherwise the academy id"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ipAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SignedIn": {
+        "type": "object",
+        "required": [
+          "redirect",
+          "user"
+        ],
+        "properties": {
+          "redirect": {
+            "type": "boolean",
+            "description": "True when a `callbackURL` was sent."
+          },
+          "url": {
+            "type": "string",
+            "description": "The `callbackURL`."
+          },
+          "token": {
+            "type": "string",
+            "description": "Ignore."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "SecondStepNeeded": {
+        "type": "object",
+        "required": [
+          "twoFactorRedirect"
+        ],
+        "properties": {
+          "twoFactorRedirect": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "twoFactorMethods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "totp"
+            ]
+          }
+        }
+      },
+      "TokenAndUser": {
+        "type": "object",
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "nullable": true,
+            "description": "Ignore."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "MyData": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "membership": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/Role"
+              },
+              "joinedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "settings": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "newsByEmail": {
+                "type": "boolean"
+              }
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "course": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "until": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lesson": {
+                  "type": "string"
+                },
+                "openedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "course": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "learningDays": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "seconds": {
+                  "type": "integer"
+                },
+                "lessons": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "quizzes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lesson": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer"
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "certificates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "course": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "issuedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "downloads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "internetAddress": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "purchases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "course": {
+                  "type": "string"
+                },
+                "amountCents": {
+                  "type": "integer"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "internetAddress": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "instructor",
+          "support",
+          "student"
+        ]
+      }
+    }
+  }
+}

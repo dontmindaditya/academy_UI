@@ -1,0 +1,6 @@
+/**
+ * TEMPORARY ADAPTER STUB
+ * Replace this file with the real backend implementation from your backend repository.
+ * See docs/ui-handoff.md and docs/openapi.json for the production contract.
+ */
+export async function getStaffInvitation(_token?: string): Promise<any> { return null; }
