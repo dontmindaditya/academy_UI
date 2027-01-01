@@ -158,6 +158,7 @@ function isPublicAsset(
     matchesPath(pathname, "/images") ||
     matchesPath(pathname, "/icons") ||
     matchesPath(pathname, "/fonts") ||
+    (!IS_PRODUCTION && pathname === "/demo.mp4") ||
     pathname === "/favicon.ico" ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml"

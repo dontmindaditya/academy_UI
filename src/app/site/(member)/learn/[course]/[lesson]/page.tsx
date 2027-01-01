@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { requireStudent } from "@/lib/auth";
+import DemoVideoPlayer from "@/components/player/demo-video-player";
+import { isDevMockAuthEnabled, requireStudent } from "@/lib/auth";
 import { getEnrolledCourse } from "@/lib/learning";
 import { cn, formatDuration } from "@/lib/utils";
 
@@ -107,6 +108,18 @@ export default async function LessonPage({ params }: LessonPageProps) {
           <p className="mt-2 text-sm text-muted-foreground">
             {enrolledCourse.title} · {enrolledCourse.instructor}
           </p>
+
+          {isDevMockAuthEnabled() &&
+            enrolledCourse.slug === "full-stack-web-development" && (
+              <div className="mt-6">
+                <DemoVideoPlayer
+                  src="/demo.mp4"
+                  poster={enrolledCourse.cover}
+                  watermark={context.user.email}
+                  title={currentLesson.title}
+                />
+              </div>
+            )}
 
           <div className="mt-6 rounded-lg border border-border bg-muted/40 p-5">
             <div className="flex items-start gap-3">
